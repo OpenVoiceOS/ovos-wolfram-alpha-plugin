@@ -1,14 +1,14 @@
 """
 Language-handling tests for WolframAlphaRetrievalEngine.
 
-Wolfram Alpha is English-only. Translation is a per-plugin, flag-gated,
-lazily-loaded, gracefully-degrading capability:
+Wolfram Alpha is English-only. A non-English request gets an answer in its
+language or no answer:
 
-- enabled by default (``enable_tx``, default True);
-- a translator is loaded lazily, only on the first non-English query;
-- English queries never load a translator;
-- a missing/broken translate plugin logs a warning and falls back to
-  querying Wolfram Alpha in the original text — it never raises.
+- translation is on by default (``enable_tx``);
+- the translator is loaded lazily, only for a non-English request;
+- English requests never load or need it;
+- without a translation nothing is answered, and after the first failure the
+  request makes no further call.
 
 All network calls and OVOS config are mocked.
 """
@@ -17,7 +17,7 @@ import time
 import unittest
 from unittest.mock import MagicMock, patch
 
-from ovos_wolfram_alpha_plugin import WolframAlphaRetrievalEngine
+from ovos_wolfram_alpha_plugin import WolframAlphaRetrievalEngine, TranslationError
 
 
 class TestLangHandling(unittest.TestCase):
@@ -89,67 +89,8 @@ class TestLangHandling(unittest.TestCase):
             engine.query("vénus", lang="pt")
         mock_load.assert_called_once()
 
-    # -- graceful degradation: no translate plugin installed -----------------
-
-    def test_missing_plugin_does_not_crash_and_queries_in_original_text(self):
-        engine = self._make_engine()
-        engine.api = MagicMock()
-        engine.api.spoken.return_value = "resposta"
-        with patch("ovos_wolfram_alpha_plugin.load_tx_plugin", return_value=None), \
-             patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}):
-            result = engine.query("mercúrio", lang="pt")
-        # original (untranslated) query went to Wolfram, answer returned as-is
-        engine.api.spoken.assert_called_once()
-        self.assertEqual(engine.api.spoken.call_args[0][0], "mercúrio")
-        self.assertEqual(result, [("resposta", 0.9)])
-
-    def test_plugin_load_raising_does_not_crash(self):
-        engine = self._make_engine()
-        engine.api = MagicMock()
-        engine.api.spoken.return_value = "resposta"
-        with patch("ovos_wolfram_alpha_plugin.load_tx_plugin", side_effect=RuntimeError("boom")), \
-             patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}):
-            result = engine.query("mercúrio", lang="pt")
-        self.assertEqual(engine.api.spoken.call_args[0][0], "mercúrio")
-        self.assertEqual(result, [("resposta", 0.9)])
-
-    def test_translate_disabled_skips_loading_for_non_english(self):
-        engine = self._make_engine(config={"appid": "TEST", "enable_tx": False})
-        engine.api = MagicMock()
-        engine.api.spoken.return_value = "resposta"
-        with patch("ovos_wolfram_alpha_plugin.load_tx_plugin") as mock_load, \
-             patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}):
-            result = engine.query("mercúrio", lang="pt")
-        mock_load.assert_not_called()
-        self.assertEqual(engine.api.spoken.call_args[0][0], "mercúrio")
-        self.assertEqual(result, [("resposta", 0.9)])
-
-    # -- non-English image / expanded paths must not None-deref --------------
-
-    def test_get_image_non_english_without_plugin_does_not_crash(self):
-        engine = self._make_engine()
-        engine.api = MagicMock()
-        engine.api.get_image.return_value = "/tmp/x.gif"
-        with patch("ovos_wolfram_alpha_plugin.load_tx_plugin", return_value=None), \
-             patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}):
-            path = engine.get_image("mercúrio", lang="pt")
-        self.assertEqual(engine.api.get_image.call_args[0][0], "mercúrio")
-        self.assertEqual(path, "/tmp/x.gif")
-
-    def test_get_expanded_answer_non_english_without_plugin_does_not_crash(self):
-        engine = self._make_engine()
-        engine.api = MagicMock()
-        engine.api.full_results.return_value = {"queryresult": {"pods": []}}
-        with patch("ovos_wolfram_alpha_plugin.load_tx_plugin", return_value=None), \
-             patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}):
-            steps = engine.get_expanded_answer("mercúrio", lang="pt")
-        self.assertEqual(engine.api.full_results.call_args[0][0], "mercúrio")
-        self.assertEqual(steps, [])
-
-    # -- translator failures -------------------------------------------------
-
-    def _engine_with(self, translator):
-        engine = WolframAlphaRetrievalEngine(config={"appid": "TEST"},
+    def _engine_with(self, translator, config=None):
+        engine = WolframAlphaRetrievalEngine(config=config or {"appid": "TEST"},
                                              translator=translator)
         engine.api = MagicMock()
         engine.api.spoken.return_value = "Mercury is a planet."
@@ -159,6 +100,62 @@ class TestLangHandling(unittest.TestCase):
             for name in ("Mass", "Radius", "Orbit")]}}
         return engine
 
+    def _assert_no_answer(self, engine, sent_to_wolfram=False):
+        """Every path fails for a Portuguese request."""
+        with patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}):
+            self.assertEqual(engine.query("merc\u00fario", lang="pt-PT"), [])
+            with self.assertRaises(TranslationError):
+                engine.get_spoken_answer("merc\u00fario", lang="pt")
+            self.assertEqual(engine.get_expanded_answer("merc\u00fario", lang="pt"), [])
+            self.assertIsNone(engine.get_image("merc\u00fario", lang="pt"))
+        if not sent_to_wolfram:
+            self.assertEqual(engine.api.mock_calls, [])
+
+    # -- no translator -------------------------------------------------------
+
+    def test_missing_plugin_fails_before_wolfram(self):
+        engine = self._engine_with(None)
+        with patch("ovos_wolfram_alpha_plugin.load_tx_plugin", return_value=None):
+            self._assert_no_answer(engine)
+
+    def test_plugin_load_raising_fails_before_wolfram(self):
+        engine = self._engine_with(None)
+        with patch("ovos_wolfram_alpha_plugin.load_tx_plugin", side_effect=RuntimeError("boom")):
+            self._assert_no_answer(engine)
+
+    def test_translation_off_fails_non_english(self):
+        engine = self._engine_with(MagicMock(), config={"appid": "TEST", "enable_tx": False})
+        with patch("ovos_wolfram_alpha_plugin.load_tx_plugin") as mock_load:
+            self._assert_no_answer(engine)
+        mock_load.assert_not_called()
+        self.assertEqual(engine.translator.mock_calls, [])
+
+    def test_english_is_unchanged_without_a_translator(self):
+        for config in ({"appid": "TEST"}, {"appid": "TEST", "enable_tx": False}):
+            engine = self._engine_with(None, config=config)
+            with patch("ovos_wolfram_alpha_plugin.load_tx_plugin") as mock_load, \
+                 patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}):
+                for lang in ("en", "en-US", "en_US", None):
+                    self.assertEqual(engine.query("mercury", lang=lang),
+                                     [("Mercury is a planet.", 0.9)])
+                self.assertEqual(engine.get_image("mercury", lang="en"), "/tmp/x.gif")
+                steps = engine.get_expanded_answer("mercury", lang="en")
+            self.assertEqual([s["title"] for s in steps], ["Mass", "Radius", "Orbit"])
+            mock_load.assert_not_called()
+
+    def test_one_warning_per_failed_request(self):
+        for plugin in ({"return_value": None}, {"side_effect": RuntimeError("boom")}):
+            engine = self._engine_with(None)
+            with patch("ovos_wolfram_alpha_plugin.load_tx_plugin", **plugin), \
+                 patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}), \
+                 patch("ovos_wolfram_alpha_plugin.LOG") as log:
+                engine.query("merc\u00fario", lang="pt")
+                engine.query("merc\u00fario", lang="pt")
+            self.assertEqual(log.warning.call_count, 2)
+            self.assertEqual(log.error.call_count, 0)
+
+    # -- translator failures -------------------------------------------------
+
     def test_translate_error_text_is_not_logged(self):
         tx = MagicMock()
         error = RuntimeError("401 for url: http://user:SECRETPASS@host/v1")
@@ -167,64 +164,64 @@ class TestLangHandling(unittest.TestCase):
             engine = self._engine_with(tx)
             with patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}), \
                  patch("ovos_wolfram_alpha_plugin.LOG") as log:
-                engine.query("mercúrio", lang="pt")
+                engine.query("merc\u00fario", lang="pt")
+            self.assertEqual(log.warning.call_count, 1)
             self.assertIn("RuntimeError", str(log.warning.call_args))
             self.assertNotIn("SECRETPASS", str(log.mock_calls))
 
     def test_load_error_text_is_not_logged(self):
-        engine = self._make_engine()
+        engine = self._engine_with(None)
         with patch("ovos_wolfram_alpha_plugin.load_tx_plugin",
                    side_effect=RuntimeError("http://user:SECRETPASS@host")), \
              patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}), \
              patch("ovos_wolfram_alpha_plugin.LOG") as log:
-            engine._ensure_translator()
+            with self.assertRaises(TranslationError) as caught:
+                engine.get_spoken_answer("merc\u00fario", lang="pt")
         self.assertIn("RuntimeError", str(log.warning.call_args))
         self.assertNotIn("SECRETPASS", str(log.mock_calls))
+        self.assertNotIn("SECRETPASS", str(caught.exception))
 
-    def test_empty_translation_of_query_uses_original(self):
-        for empty in (None, ""):
+    def test_failed_query_translation_sends_nothing_to_wolfram(self):
+        for failure in (RuntimeError("down"), None, ""):
             tx = MagicMock()
-            tx.translate.return_value = empty
+            if isinstance(failure, Exception):
+                tx.translate.side_effect = failure
+            else:
+                tx.translate.return_value = failure
+            engine = self._engine_with(tx)
+            self._assert_no_answer(engine)
+            # one call for each of the four requests
+            self.assertEqual(tx.translate.call_count, 4)
+
+    def test_failed_answer_translation_gives_no_answer(self):
+        for failure in (RuntimeError("down"), None, ""):
+            tx = MagicMock()
+            tx.translate.side_effect = ["mercury", failure]
             engine = self._engine_with(tx)
             with patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}):
-                spoken = engine.get_spoken_answer("mercúrio", lang="pt")
-                engine.get_image("mercúrio", lang="pt")
-                steps = engine.get_expanded_answer("mercúrio", lang="pt")
-            self.assertEqual(engine.api.spoken.call_args[0][0], "mercúrio")
-            self.assertEqual(engine.api.get_image.call_args[0][0], "mercúrio")
-            self.assertEqual(engine.api.full_results.call_args[0][0], "mercúrio")
-            self.assertEqual(spoken, "Mercury is a planet.")
-            self.assertEqual(steps[0]["title"], "Mass")
+                self.assertEqual(engine.query("merc\u00fario", lang="pt"), [])
+            self.assertEqual(tx.translate.call_count, 2)
 
-    def test_empty_translation_of_answer_uses_english(self):
-        for empty in (None, ""):
-            tx = MagicMock()
-            tx.translate.side_effect = ["mercury", empty]
-            engine = self._engine_with(tx)
-            with patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}):
-                result = engine.query("mercúrio", lang="pt")
-            self.assertEqual(result, [("Mercury is a planet.", 0.9)])
-
-    def test_failed_query_translation_stops_translation_for_the_request(self):
-        tx = MagicMock()
-        tx.translate.side_effect = RuntimeError("down")
-        engine = self._engine_with(tx)
-        with patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}):
-            engine.get_spoken_answer("mercúrio", lang="pt")
-            self.assertEqual(tx.translate.call_count, 1)
-            engine.get_expanded_answer("mercúrio", lang="pt")
-        # one call per request: the next request tries again
-        self.assertEqual(tx.translate.call_count, 2)
-
-    def test_failure_in_the_answer_keeps_the_rest_original(self):
+    def test_no_partly_translated_pods(self):
         tx = MagicMock()
         tx.translate.side_effect = ["mercury", "Massa", RuntimeError("down")]
         engine = self._engine_with(tx)
         with patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}):
-            steps = engine.get_expanded_answer("mercúrio", lang="pt")
+            self.assertEqual(engine.get_expanded_answer("merc\u00fario", lang="pt"), [])
         self.assertEqual(tx.translate.call_count, 3)
-        self.assertEqual([s["title"] for s in steps], ["Massa", "Radius", "Orbit"])
-        self.assertEqual(steps[1]["summary"], "Radius.\nRadius value")
+
+    def test_merged_pods_are_translated_once(self):
+        tx = MagicMock()
+        tx.translate.side_effect = lambda text, target, source: f"[{target}]{text}"
+        engine = self._engine_with(tx)
+        engine.api.full_results.return_value = {"queryresult": {"pods": [
+            {"title": "Names", "subpods": [
+                {"title": "", "img": {"alt": value, "title": ""}}
+                for value in ("first", "second")]}]}}
+        with patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}):
+            steps = engine.get_expanded_answer("merc\u00fario", lang="pt")
+        self.assertEqual(steps, [{"title": "[pt]Names", "img": None,
+                                  "summary": "[pt]Names.\nfirst\nsecond"}])
 
     # -- loading -------------------------------------------------------------
 

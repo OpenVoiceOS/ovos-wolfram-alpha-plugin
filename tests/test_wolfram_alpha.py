@@ -130,6 +130,7 @@ class TestWolframAlphaRetrievalEngine(unittest.TestCase):
         engine = self._make_engine()
         engine.translator = MagicMock()
         engine.translator.translate.side_effect = lambda q, target, source: f"[{target}]{q}"
+        engine._translator_loaded = True  # translator injected; skip lazy load
         engine.api = MagicMock()
         engine.api.spoken.return_value = "Mercury is a planet."
         with patch("ovos_wolfram_alpha_plugin.Configuration", return_value={}):

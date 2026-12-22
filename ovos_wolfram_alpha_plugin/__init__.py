@@ -175,19 +175,41 @@ class WolframAlphaRetrievalEngine(RetrievalEngine):
         self.api = WolframAlphaApi(key=self.config.get("appid"))
         if not self.api.key:
             LOG.error(NO_APPID_MESSAGE)
+        # Wolfram Alpha is English-only; translation is enabled by default so
+        # non-English queries can still be answered. A translator is loaded
+        # lazily on the first non-English query, never eagerly.
+        self.translate: bool = self.config.get("enable_tx", True)
         self.translator: Optional[LanguageTranslator] = translator
-        if not translator:
-            self._load_translator()
+        self._translator_loaded: bool = translator is not None
 
-    def _load_translator(self):
+    def _ensure_translator(self) -> Optional[LanguageTranslator]:
+        """Lazily load a translation plugin on first non-English query.
+
+        Returns the translator, or ``None`` if translation is disabled or no
+        plugin could be loaded. Never raises: a missing translate plugin
+        degrades to querying Wolfram Alpha in the original text.
+        """
+        if not self.translate:
+            return None
+        if self._translator_loaded:
+            return self.translator
+        self._translator_loaded = True
         lang_cfg = Configuration().get("language", {})
-        plug_id = self.config.get("translate_plugin") or lang_cfg.get("translation_module", "ovos-translate-plugin-server")
-        clazz = load_tx_plugin(plug_id)
-        if clazz is None:
-            LOG.error(f"Translation plugin not loaded '{plug_id}': only english queries will be answered")
-        else:
-            self.translator = clazz(config=lang_cfg.get(plug_id, {}))
-            LOG.debug(f"Loaded translation plugin: '{plug_id}'")
+        plug_id = (self.config.get("translate_plugin") or
+                   lang_cfg.get("translation_module", "ovos-translate-plugin-server"))
+        try:
+            clazz = load_tx_plugin(plug_id)
+            if clazz is None:
+                LOG.warning(f"Translation plugin not available '{plug_id}': "
+                            "non-English queries will be sent to Wolfram Alpha as-is")
+            else:
+                self.translator = clazz(config=lang_cfg.get(plug_id, {}))
+                LOG.debug(f"Loaded translation plugin: '{plug_id}'")
+        except Exception as e:
+            LOG.warning(f"Failed to load translation plugin '{plug_id}' ({e}): "
+                        "non-English queries will be sent to Wolfram Alpha as-is")
+            self.translator = None
+        return self.translator
 
     def query(self, query: str, lang: Optional[str] = None, k: int = 3) -> List[Tuple[str, float]]:
         """
@@ -218,14 +240,53 @@ class WolframAlphaRetrievalEngine(RetrievalEngine):
         return []
 
     ################################
+    # translation helpers
+    ################################
+    @staticmethod
+    def _norm_lang(lang: Optional[str]) -> str:
+        """Reduce a BCP-47 tag to its primary language subtag, lowercased."""
+        if not lang:
+            return "en"
+        return lang.split("-")[0].lower()
+
+    def _to_english(self, text: str, lang: str) -> str:
+        """Translate ``text`` from ``lang`` to English, degrading gracefully.
+
+        If translation is disabled or no plugin is available, the original
+        text is returned unchanged (Wolfram Alpha is queried as-is).
+        """
+        if lang == "en":
+            return text
+        translator = self._ensure_translator()
+        if translator is None:
+            return text
+        try:
+            return translator.translate(text, target="en", source=lang)
+        except Exception as e:
+            LOG.warning(f"Translation to English failed ({e}); using original text")
+            return text
+
+    def _from_english(self, text: str, lang: str) -> str:
+        """Translate ``text`` from English back to ``lang``, degrading gracefully."""
+        if lang == "en" or not text:
+            return text
+        translator = self._ensure_translator()
+        if translator is None:
+            return text
+        try:
+            return translator.translate(text, target=lang, source="en")
+        except Exception as e:
+            LOG.warning(f"Translation from English failed ({e}); using original text")
+            return text
+
+    ################################
     # helpers to parse api results
     ################################
     def get_image(self, query: str,
                   lang: Optional[str] = None,
                   units: Optional[str] = None):
         """Return path to a cached image result for the query."""
-        if lang != "en":
-            query = self.translator.translate(query, target="en", source=lang)
+        query = self._to_english(query, self._norm_lang(lang))
         units = units or Configuration().get("system_unit", "metric")
         return self.api.get_image(query, units=units)
 
@@ -233,25 +294,22 @@ class WolframAlphaRetrievalEngine(RetrievalEngine):
                           lang: Optional[str] = None,
                           units: Optional[str] = None):
         """Return a single natural-language sentence answering the query."""
-        lang = lang.split("-")[0].lower()
-        if lang != "en":
-            query = self.translator.translate(query, target="en", source=lang)
+        lang = self._norm_lang(lang)
+        query = self._to_english(query, lang)
         units = units or Configuration().get("system_unit", "metric")
         answer = self.api.spoken(query, units=units)
         bad_answers = ["no spoken result available",
                        "wolfram alpha did not understand your input"]
         if answer.lower().strip() in bad_answers:
             return None
-        if lang != "en":
-            answer = self.translator.translate(answer, target=lang, source="en")
-        return answer
+        return self._from_english(answer, lang)
 
     def get_expanded_answer(self, query,
                             lang: Optional[str] = None,
                             units: Optional[str] = None):
         """Return a list of structured result pods from the Full Results API."""
-        if lang != "en":
-            query = self.translator.translate(query, target="en", source=lang)
+        lang = self._norm_lang(lang)
+        query = self._to_english(query, lang)
         data = self.api.full_results(query, units=units)
         skip = ['Input interpretation', 'Interpretation',
                 'Result', 'Value', 'Image']
@@ -296,9 +354,9 @@ class WolframAlphaRetrievalEngine(RetrievalEngine):
                 steps[idx]["summary"] = self.make_speakable(steps[idx]["summary"])
 
             if lang != "en":
-                steps[idx]["title"] = self.translator.translate(steps[idx]["title"], target=lang, source="en")
+                steps[idx]["title"] = self._from_english(steps[idx]["title"], lang)
                 if step.get("summary"):
-                    steps[idx]["summary"] = self.translator.translate(steps[idx]["summary"], target=lang, source="en")
+                    steps[idx]["summary"] = self._from_english(steps[idx]["summary"], lang)
 
             prev = step["title"]
         return [s for s in steps if s]

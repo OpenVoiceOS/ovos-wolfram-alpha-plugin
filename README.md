@@ -98,7 +98,9 @@ engine = WolframAlphaRetrievalEngine(config={
 })
 ```
 
-If no translation plugin is available, only English queries are answered.
+The plugin loads on the first non-English query. If it cannot load, or a translation
+fails, the text goes to Wolfram Alpha untranslated and the answer stays in English.
+Set `"enable_tx": False` to turn translation off. It is on by default.
 
 ---
 

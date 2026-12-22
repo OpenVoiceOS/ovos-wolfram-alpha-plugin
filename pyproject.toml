@@ -7,6 +7,7 @@ name = "ovos-wolfram-alpha-plugin"
 dynamic = ["version"]
 description = "ovos wolfram-alpha plugin"
 readme = "README.md"
+requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
 authors = [
     {name = "JarbasAi", email = "jarbasai@mailfence.com"}
@@ -14,7 +15,7 @@ authors = [
 keywords = ["ovos", "plugin", "wolfram"]
 dependencies = [
     "ovos-utils>=0.7.0,<1.0.0",
-    "ovos-plugin-manager>=2.3.0a1,<3.0.0",
+    "ovos-plugin-manager>=2.3.0a1,<4.0.0",
     "ovos-config>=0.0.12,<4.0.0",
     "requests>=2.0.0",
     "pydantic>=2.0.0,<3.0.0"

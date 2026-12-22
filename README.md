@@ -89,7 +89,8 @@ results = engine.query("half-life of carbon-14", lang="en")
 
 ### Translation
 
-Non-English queries require a translation plugin. Configure it by passing `translate_plugin` in the config:
+Wolfram Alpha works in English. A translation plugin translates non-English queries and their answers.
+Choose the plugin with `translate_plugin` in the config:
 
 ```python
 engine = WolframAlphaRetrievalEngine(config={
@@ -98,8 +99,14 @@ engine = WolframAlphaRetrievalEngine(config={
 })
 ```
 
-The plugin loads on the first non-English query. If it cannot load, or a translation
-fails, the text goes to Wolfram Alpha untranslated and the answer stays in English.
+The plugin loads on the first non-English query. That query waits for the load.
+
+- A question that cannot be translated goes to Wolfram Alpha as it is, and the answer is in English.
+- After one failed translation, the rest of that request stays untranslated. An answer can thus be part translated.
+- A failed call still takes as long as the plugin needs to report it, one time for each request.
+- A plugin that raises while it loads is tried again on a request 60 seconds or more later.
+- A plugin that is not installed is not tried again.
+
 Set `"enable_tx": False` to turn translation off. It is on by default.
 
 ---

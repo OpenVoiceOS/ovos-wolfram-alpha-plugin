@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.6a1](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/tree/1.1.6a1) (2026-12-22)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/compare/1.1.5a1...1.1.6a1)
+
+**Merged pull requests:**
+
+- fix: translate a non-English request or give no answer [\#43](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/pull/43) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.1.5a1](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/tree/1.1.5a1) (2026-10-21)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/compare/1.1.4a1...1.1.5a1)

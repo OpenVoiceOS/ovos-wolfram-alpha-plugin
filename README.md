@@ -31,7 +31,7 @@ pip install ovos-wolfram-alpha-plugin
 
 ## Retrieval Engine
 
-`WolframAlphaRetrievalEngine` implements the `RetrievalEngine` OPM interface. It calls the Wolfram Alpha spoken-answer endpoint and handles non-English queries by translating them to English before the request and back after.
+`WolframAlphaRetrievalEngine` implements the `RetrievalEngine` OPM interface. It calls the Wolfram Alpha spoken-answer endpoint and answers a non-English query by translating it to English before the request and the answer back after.
 
 ```python
 from ovos_wolfram_alpha_plugin import WolframAlphaRetrievalEngine
@@ -89,7 +89,8 @@ results = engine.query("half-life of carbon-14", lang="en")
 
 ### Translation
 
-Non-English queries require a translation plugin. Configure it by passing `translate_plugin` in the config:
+Wolfram Alpha works in English. A request in another language gets an answer in that language or no answer.
+A translation plugin translates the question and the answer. Choose it with `translate_plugin` in the config:
 
 ```python
 engine = WolframAlphaRetrievalEngine(config={
@@ -98,7 +99,28 @@ engine = WolframAlphaRetrievalEngine(config={
 })
 ```
 
-If no translation plugin is available, only English queries are answered.
+The plugin loads on the first non-English query. That query waits for the load. English requests
+do not load or use it.
+
+A non-English request has no answer in these conditions:
+
+- No translator: the plugin is not installed, it failed to load, or `enable_tx` is `False`.
+  Nothing goes to Wolfram Alpha.
+- The question cannot be translated. Nothing goes to Wolfram Alpha.
+- A part of the answer cannot be translated. No part of the answer is given.
+
+A translation fails when the plugin raises or returns nothing. No more translation calls follow in that
+request. The plugin reports the failure in its own time, so a slow plugin delays each request.
+
+| Method | No answer |
+| :--- | :--- |
+| `query` | `[]` |
+| `get_spoken_answer` | raises `TranslationError` |
+| `get_image` | `None` |
+| `get_expanded_answer` | `[]` |
+
+A plugin that raises while it loads is tried again on a request 60 seconds or more later.
+A plugin that is not installed is not tried again. `enable_tx` is on by default.
 
 ---
 

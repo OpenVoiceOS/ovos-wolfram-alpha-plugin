@@ -11,7 +11,9 @@
 # limitations under the License.
 import tempfile
 from os.path import join, isfile
-from typing import Optional, Tuple, Dict, Any, List
+from threading import Lock
+from time import monotonic
+from typing import Callable, Optional, Tuple, Dict, Any, List
 
 import requests
 from ovos_config import Configuration
@@ -30,6 +32,10 @@ NO_APPID_MESSAGE = ("No Wolfram Alpha appid is configured. Get a free appid at "
 
 class MissingAppIdError(ValueError):
     """Raised when a request needs an appid and none is configured."""
+
+
+class TranslationError(RuntimeError):
+    """A non-English request that cannot be answered in its language."""
 
 
 class WolframAlphaApi:
@@ -170,24 +176,52 @@ class WolframAlphaApi:
 
 
 class WolframAlphaRetrievalEngine(RetrievalEngine):
+    # seconds before a translation plugin that failed to load is tried again
+    TX_RETRY_PAUSE: float = 60
+
     def __init__(self, config=None, translator: Optional[LanguageTranslator] = None):
         super().__init__(config=config)
         self.api = WolframAlphaApi(key=self.config.get("appid"))
         if not self.api.key:
             LOG.error(NO_APPID_MESSAGE)
+        # Wolfram Alpha is English-only: a non-English request needs a translator
+        self.translate: bool = self.config.get("enable_tx", True)
         self.translator: Optional[LanguageTranslator] = translator
-        if not translator:
-            self._load_translator()
+        self._translator_loaded: bool = translator is not None
+        self._translator_lock = Lock()
+        self._translator_retry_at: float = 0
+        self._translator_error: str = ""
 
-    def _load_translator(self):
-        lang_cfg = Configuration().get("language", {})
-        plug_id = self.config.get("translate_plugin") or lang_cfg.get("translation_module", "ovos-translate-plugin-server")
-        clazz = load_tx_plugin(plug_id)
-        if clazz is None:
-            LOG.error(f"Translation plugin not loaded '{plug_id}': only english queries will be answered")
-        else:
-            self.translator = clazz(config=lang_cfg.get(plug_id, {}))
-            LOG.debug(f"Loaded translation plugin: '{plug_id}'")
+    def _ensure_translator(self) -> Optional[LanguageTranslator]:
+        """Lazily load a translation plugin on first non-English query.
+
+        Returns the translator, or ``None`` if translation is disabled or no
+        plugin could be loaded. A plugin that raises while loading is tried
+        again on a request after ``TX_RETRY_PAUSE``.
+        """
+        if not self.translate:
+            return None
+        if self._translator_loaded:
+            return self.translator
+        with self._translator_lock:
+            if self._translator_loaded or monotonic() < self._translator_retry_at:
+                return self.translator
+            lang_cfg = Configuration().get("language", {})
+            plug_id = (self.config.get("translate_plugin") or
+                       lang_cfg.get("translation_module", "ovos-translate-plugin-server"))
+            try:
+                clazz = load_tx_plugin(plug_id)
+                if clazz is None:
+                    self._translator_error = f"translation plugin '{plug_id}' is not installed"
+                else:
+                    self.translator = clazz(config=lang_cfg.get(plug_id, {}))
+                    LOG.debug(f"Loaded translation plugin: '{plug_id}'")
+                self._translator_loaded = True
+            except Exception as e:
+                # str(e) can hold a server URL with credentials
+                self._translator_error = f"translation plugin '{plug_id}' failed to load ({type(e).__name__})"
+                self._translator_retry_at = monotonic() + self.TX_RETRY_PAUSE
+        return self.translator
 
     def query(self, query: str, lang: Optional[str] = None, k: int = 3) -> List[Tuple[str, float]]:
         """
@@ -199,11 +233,14 @@ class WolframAlphaRetrievalEngine(RetrievalEngine):
             k: Maximum number of results (unused; Wolfram returns one answer).
 
         Returns:
-            List of (content, score) tuples, or empty list if no answer.
+            List of (content, score) tuples, or empty list if no answer, which
+            includes a non-English query that cannot be translated.
         """
         units = self.config.get("units") or Configuration().get("system_unit", "metric")
         try:
             answer = self.get_spoken_answer(query, lang, units)
+        except TranslationError:
+            return []
         except MissingAppIdError as e:
             LOG.error(e)
             return []
@@ -218,40 +255,99 @@ class WolframAlphaRetrievalEngine(RetrievalEngine):
         return []
 
     ################################
+    # translation helpers
+    ################################
+    @staticmethod
+    def _norm_lang(lang: Optional[str]) -> str:
+        """Reduce a BCP-47 tag to its primary language subtag, lowercased."""
+        if not lang:
+            return "en"
+        return lang.replace("_", "-").split("-")[0].lower()
+
+    @staticmethod
+    def _translation_failed(reason: str) -> TranslationError:
+        LOG.warning(f"No answer: {reason}")
+        return TranslationError(reason)
+
+    def _request_translator(self, lang: str) -> Callable[[str, str, str], str]:
+        """Return the translate function for one request.
+
+        English text is returned as it is. For another language, a missing
+        translator or a failed translation raises ``TranslationError``, which
+        ends the request.
+        """
+        if lang == "en":
+            return lambda text, target, source: text
+        translator = self._ensure_translator()
+        if translator is None:
+            raise self._translation_failed(self._translator_error if self.translate
+                                           else "translation is off (enable_tx)")
+
+        def translate(text: str, target: str, source: str) -> str:
+            if not text:
+                return text
+            try:
+                result = translator.translate(text, target=target, source=source)
+                error = "empty result"
+            except Exception as e:
+                # str(e) can hold a server URL with credentials
+                result, error = None, type(e).__name__
+            if result:
+                return result
+            raise self._translation_failed(f"translation {source} -> {target} failed ({error})")
+
+        return translate
+
+    ################################
     # helpers to parse api results
     ################################
     def get_image(self, query: str,
                   lang: Optional[str] = None,
-                  units: Optional[str] = None):
-        """Return path to a cached image result for the query."""
-        if lang != "en":
-            query = self.translator.translate(query, target="en", source=lang)
+                  units: Optional[str] = None) -> Optional[str]:
+        """Return path to a cached image result for the query.
+
+        ``None`` if a non-English query cannot be translated.
+        """
+        lang = self._norm_lang(lang)
+        try:
+            query = self._request_translator(lang)(query, "en", lang)
+        except TranslationError:
+            return None
         units = units or Configuration().get("system_unit", "metric")
         return self.api.get_image(query, units=units)
 
     def get_spoken_answer(self, query: str,
                           lang: Optional[str] = None,
                           units: Optional[str] = None):
-        """Return a single natural-language sentence answering the query."""
-        lang = lang.split("-")[0].lower()
-        if lang != "en":
-            query = self.translator.translate(query, target="en", source=lang)
+        """Return a single natural-language sentence answering the query.
+
+        Raises ``TranslationError`` if a non-English query cannot be answered in
+        its language. ``None`` means that Wolfram Alpha has no answer.
+        """
+        lang = self._norm_lang(lang)
+        translate = self._request_translator(lang)
+        query = translate(query, "en", lang)
         units = units or Configuration().get("system_unit", "metric")
         answer = self.api.spoken(query, units=units)
         bad_answers = ["no spoken result available",
                        "wolfram alpha did not understand your input"]
         if answer.lower().strip() in bad_answers:
             return None
-        if lang != "en":
-            answer = self.translator.translate(answer, target=lang, source="en")
-        return answer
+        return translate(answer, lang, "en")
 
     def get_expanded_answer(self, query,
                             lang: Optional[str] = None,
                             units: Optional[str] = None):
-        """Return a list of structured result pods from the Full Results API."""
-        if lang != "en":
-            query = self.translator.translate(query, target="en", source=lang)
+        """Return a list of structured result pods from the Full Results API.
+
+        The list is empty if a non-English request cannot be fully translated.
+        """
+        lang = self._norm_lang(lang)
+        try:
+            translate = self._request_translator(lang)
+            query = translate(query, "en", lang)
+        except TranslationError:
+            return []
         data = self.api.full_results(query, units=units)
         skip = ['Input interpretation', 'Interpretation',
                 'Result', 'Value', 'Image']
@@ -295,13 +391,16 @@ class WolframAlphaRetrievalEngine(RetrievalEngine):
             if step.get("summary"):
                 steps[idx]["summary"] = self.make_speakable(steps[idx]["summary"])
 
-            if lang != "en":
-                steps[idx]["title"] = self.translator.translate(steps[idx]["title"], target=lang, source="en")
-                if step.get("summary"):
-                    steps[idx]["summary"] = self.translator.translate(steps[idx]["summary"], target=lang, source="en")
-
             prev = step["title"]
-        return [s for s in steps if s]
+        steps = [s for s in steps if s]
+        try:
+            for step in steps:
+                step["title"] = translate(step["title"], lang, "en")
+                if step.get("summary"):
+                    step["summary"] = translate(step["summary"], lang, "en")
+        except TranslationError:
+            return []
+        return steps
 
     @staticmethod
     def make_speakable(summary: str):

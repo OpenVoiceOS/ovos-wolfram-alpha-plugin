@@ -22,8 +22,14 @@ uv pip install --prerelease=allow ovos-wolfram-alpha-plugin
 `--prerelease=allow` is necessary: PyPI has only prereleases of this package, and it needs a prerelease of `ovos-plugin-manager`.
 Run the command in the environment that runs OpenVoiceOS, then restart OpenVoiceOS.
 
-For voice commands without a persona, install [ovos-skill-wolfie](https://github.com/OpenVoiceOS/ovos-skill-wolfie).
-That skill uses the retrieval engine of this plugin. Put your `appid` in the settings of the skill.
+For voice commands without a persona, install [ovos-skill-wolfie](https://github.com/OpenVoiceOS/ovos-skill-wolfie):
+
+```bash
+uv pip install --prerelease=allow ovos-skill-wolfie
+```
+
+`--prerelease=allow` is necessary: the stable release of the skill does not use this plugin.
+The prerelease uses the retrieval engine of this plugin. Put your `appid` in the settings of the skill.
 
 The plugin registers two entry points:
 

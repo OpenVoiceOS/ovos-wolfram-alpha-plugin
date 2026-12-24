@@ -55,7 +55,9 @@ For the direct answer, use `get_spoken_answer`.
 
 It also leaves out an entry whose whole text is in parentheses.
 It joins consecutive entries with the same title, and it makes each summary speakable.
-`make_speakable` removes parentheses and writes out units such as `km/s` and `kg`.
+`make_speakable` removes parentheses with the text in them, and it writes out units such as `km/s` and `kg`.
+A joined pod has the keys `summary` and `img`, and its `img` is `None`.
+The method puts the title at the start of each summary.
 
 ### Images
 
@@ -87,7 +89,9 @@ data = api.full_results("2+2", lat_lon=(0.0, 0.0))
 
 The methods other than `get_image` take `query`, `units="metric"`, `lat_lon` and `optional_params`.
 `optional_params` is a dictionary of more request parameters.
-Without `lat_lon`, the coordinates come from `mycroft.conf`. `query_recognizer` sends no coordinates.
+Without `lat_lon`, the coordinates come from `latitude` and `longitude` in `optional_params`.
+When one of the two is missing, both come from `mycroft.conf`.
+`query_recognizer` sends no coordinates.
 `get_image` takes `query` and `units`.
 
 `spoken`, `llm` and `simple` return text. `full_results` and `query_recognizer` return the decoded JSON.

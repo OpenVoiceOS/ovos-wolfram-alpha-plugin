@@ -20,9 +20,9 @@ It is an OPM retrieval engine and an OPM toolbox for OpenVoiceOS personas and ag
 
 ```bash
 uv venv
-uv pip install --python .venv/bin/python --prerelease=allow -e . pytest
+uv pip install --python .venv/bin/python --prerelease=allow -e . pytest ruff
 .venv/bin/pytest tests -v
-ruff check .
+.venv/bin/ruff check .
 python3 docs/check_examples.py
 ```
 

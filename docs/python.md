@@ -56,9 +56,11 @@ For the direct answer, use `get_spoken_answer`.
 It also leaves out an entry whose whole text is in parentheses.
 It joins consecutive text entries with the same title, and it makes each summary speakable.
 When two consecutive entries have the same title and one of them is an image, the method raises `KeyError`.
-`make_speakable` removes parentheses with the text in them, and it writes out units such as `km/s` and `kg`.
 A joined pod has the keys `summary` and `img`, and its `img` is `None`.
 The method puts the title at the start of each summary.
+
+`make_speakable` removes parentheses with the text in them, and it writes out units such as `km/s` and `kg`.
+When a text contains `(human: ` and no `)` before it, the method also removes the text before that parenthesis, so the value is lost.
 
 ### Images
 

@@ -56,6 +56,12 @@ Without `WOLFRAM_APPID`, the server starts, logs that no `appid` is configured a
 
 The image installs the released packages from PyPI, not the source tree: `ovos-wolfram-alpha-plugin`, `ovos-persona` and `ovos-persona-server`.
 The `docker` workflow publishes the tag `dev` on each push to the branch `dev`.
+The workflow caches the install layers, so the image can hold an older release than PyPI.
+To see the version in your copy of the image, run:
+
+```bash
+docker run --rm --entrypoint pip ghcr.io/openvoiceos/ovos-wolfram-alpha-plugin:dev show ovos-wolfram-alpha-plugin
+```
 
 ---
 

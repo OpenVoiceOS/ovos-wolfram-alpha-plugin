@@ -32,7 +32,7 @@ python3 docs/check_examples.py
 - `.github/workflows/opm-check.yml` checks the plugin entry points.
 - `.github/workflows/docker.yml` builds the image on a pull request that changes the image files or `pyproject.toml`.
 
-The tests mock the network and the OpenVoiceOS configuration. They need no appid.
+The tests need no appid and no internet connection. The timeout tests open a socket on `127.0.0.1`.
 
 ## Rules that the tests enforce
 
@@ -54,4 +54,5 @@ The requests and errors:
 
 `docs/check_examples.py` compares the tables of the pages with the source.
 Change the pages in the same pull request as the code that they describe.
-The image installs the released package from PyPI, so a source change reaches the image after a release.
+The image installs the released package from PyPI, not the source tree.
+The `docker` workflow caches the install layers, so a build after a release can still hold an older release.

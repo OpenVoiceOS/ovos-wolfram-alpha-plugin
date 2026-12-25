@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.7a2](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/tree/1.1.7a2) (2026-12-25)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/compare/1.1.7a1...1.1.7a2)
+
+**Closed issues:**
+
+- English questions need a translation plugin when the tag is en-US or missing [\#42](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/issues/42)
+
+**Merged pull requests:**
+
+- docs: rewrite the README and add a docs folder [\#47](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/pull/47) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.1.7a1](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/tree/1.1.7a1) (2026-12-22)
 
 [Full Changelog](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/compare/1.1.6a1...1.1.7a1)
@@ -111,6 +123,58 @@
 **Merged pull requests:**
 
 - chore: Configure Renovate [\#7](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/pull/7) ([renovate[bot]](https://github.com/apps/renovate))
+
+## [0.0.4](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/tree/0.0.4) (2025-11-05)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/compare/0.0.4a1...0.0.4)
+
+**Merged pull requests:**
+
+- Release 0.0.4a1 [\#6](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/pull/6) ([github-actions[bot]](https://github.com/apps/github-actions))
+
+## [0.0.4a1](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/tree/0.0.4a1) (2025-11-05)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/compare/0.0.3...0.0.4a1)
+
+**Merged pull requests:**
+
+- Update ovos-plugin-manager version range [\#5](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/pull/5) ([JarbasAl](https://github.com/JarbasAl))
+
+## [0.0.3](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/tree/0.0.3) (2025-06-08)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/compare/0.0.3a1...0.0.3)
+
+**Merged pull requests:**
+
+- Release 0.0.3a1 [\#4](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/pull/4) ([github-actions[bot]](https://github.com/apps/github-actions))
+
+## [0.0.3a1](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/tree/0.0.3a1) (2025-06-08)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/compare/0.0.2...0.0.3a1)
+
+**Merged pull requests:**
+
+- fix: compatibility with ovos-plugin-manager 1.X.X [\#3](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/pull/3) ([JarbasAl](https://github.com/JarbasAl))
+
+## [0.0.2](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/tree/0.0.2) (2025-03-27)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/compare/0.0.2a1...0.0.2)
+
+**Merged pull requests:**
+
+- Release 0.0.2a1 [\#2](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/pull/2) ([github-actions[bot]](https://github.com/apps/github-actions))
+
+## [0.0.2a1](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/tree/0.0.2a1) (2025-03-27)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/compare/0.0.1...0.0.2a1)
+
+**Merged pull requests:**
+
+- fix: requirements.txt [\#1](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/pull/1) ([JarbasAl](https://github.com/JarbasAl))
+
+## [0.0.1](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/tree/0.0.1) (2025-03-27)
+
+[Full Changelog](https://github.com/OpenVoiceOS/ovos-wolfram-alpha-plugin/compare/2334d7ca40da9bed7d998b5b315d66f7df04e15c...0.0.1)
 
 
 
